@@ -485,20 +485,31 @@ export default function AdminOrdersPage() {
               </div>
 
               {/* Payment Summary */}
-              <div className="p-4 rounded-xl bg-obsidian border border-white/5 flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-stone">Payment Method:</span>
-                  <p className="font-bold text-ivory text-sm mt-0.5">
-                    {selectedOrder.paymentMethod === 'COD' ? '💵 Cash on Delivery (COD)' : '💳 Prepaid Online'}
-                  </p>
+              <div className="p-4 rounded-xl bg-obsidian border border-white/5 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-stone">Payment Method:</span>
+                    <p className="font-bold text-ivory text-sm mt-0.5">
+                      {selectedOrder.paymentMethod === 'COD' ? '💵 Cash on Delivery (COD)' : '💳 Prepaid Online'}
+                    </p>
+                  </div>
+
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase font-bold text-stone">Total to Collect:</span>
+                    <p className="font-bold text-gold text-lg font-mono">
+                      {formatINR(selectedOrder.totalPaise)}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="text-right">
-                  <span className="text-[10px] uppercase font-bold text-stone">Total to Collect:</span>
-                  <p className="font-bold text-gold text-lg font-mono">
-                    {formatINR(selectedOrder.totalPaise)}
-                  </p>
-                </div>
+                {selectedOrder.discountPaise > 0 && (
+                  <div className="pt-2 border-t border-white/5 flex items-center justify-between text-emerald-400">
+                    <span>
+                      Coupon Discount Applied{selectedOrder.notes ? ` (${selectedOrder.notes})` : ''}:
+                    </span>
+                    <span className="font-mono font-bold">- {formatINR(selectedOrder.discountPaise)}</span>
+                  </div>
+                )}
               </div>
 
               {/* Dispatch Action Buttons */}

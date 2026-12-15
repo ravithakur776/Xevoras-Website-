@@ -24,6 +24,7 @@ import {
   ClipboardList,
   Users,
   Image as ImageIcon,
+  Tag,
 } from 'lucide-react';
 
 interface AdminLayoutProps {
@@ -171,6 +172,7 @@ export function AdminLayout({ children, activeHref }: AdminLayoutProps) {
   const storeNav = [
     { label: 'Overview', href: '/admin', icon: LayoutDashboard },
     { label: 'Orders', href: '/admin/orders', icon: ClipboardList },
+    { label: 'Coupons & Offers', href: '/admin/coupons', icon: Tag },
     { label: 'Categories', href: '/admin/categories', icon: Grid },
     { label: 'Store Settings', href: '/admin/settings', icon: Settings },
   ];

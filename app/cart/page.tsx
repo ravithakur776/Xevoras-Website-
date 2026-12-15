@@ -1,14 +1,59 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCart } from '@/lib/store/cartContext';
 import { formatINR } from '@/lib/utils/format';
-import { Trash2, Plus, Minus, ArrowRight, ShieldCheck, Truck, Sparkles } from 'lucide-react';
+import { Trash2, Plus, Minus, ArrowRight, ShieldCheck, Truck, Sparkles, Tag, CheckCircle2, X, RefreshCw } from 'lucide-react';
 
 export default function CartPage() {
   const { items, updateQuantity, removeItem, clearCart, subtotalPaise } = useCart();
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; label: string; discountPaise: number } | null>(null);
+  const [couponFeedback, setCouponFeedback] = useState<{ text: string; ok: boolean } | null>(null);
+  const [checkingCoupon, setCheckingCoupon] = useState(false);
+
+  const handleApplyCartCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    setCheckingCoupon(true);
+    setCouponFeedback(null);
+    try {
+      const res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, subtotalPaise }),
+      });
+      const data = await res.json();
+      if (res.ok && data.valid) {
+        setAppliedCoupon({ code: data.code, label: data.label, discountPaise: data.discountPaise || 0 });
+        setCouponFeedback({ text: data.message, ok: true });
+        try {
+          sessionStorage.setItem('xevoras_pending_coupon', data.code);
+        } catch {}
+      } else {
+        setAppliedCoupon(null);
+        setCouponFeedback({ text: data.error || 'Invalid coupon code.', ok: false });
+      }
+    } catch {
+      setCouponFeedback({ text: 'Could not verify coupon.', ok: false });
+    } finally {
+      setCheckingCoupon(false);
+    }
+  };
+
+  const handleRemoveCartCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponFeedback(null);
+    try {
+      sessionStorage.removeItem('xevoras_pending_coupon');
+    } catch {}
+  };
+
+  const estimatedFinalTotal = Math.max(0, subtotalPaise - (appliedCoupon?.discountPaise || 0));
 
   if (items.length === 0) {
     return (
@@ -130,21 +175,72 @@ export default function CartPage() {
             </h2>
 
             <div className="space-y-3 text-xs text-stone font-sans">
+              {/* Coupon Box */}
+              <div className="pb-3 border-b border-white/5 space-y-2">
+                <label className="text-[10px] uppercase tracking-wider font-bold text-stone flex items-center gap-1.5">
+                  <Tag size={12} className="text-gold" />
+                  <span>Promo / Coupon Code</span>
+                </label>
+
+                {appliedCoupon ? (
+                  <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-emerald-400" />
+                      <span className="font-mono font-bold text-ivory">{appliedCoupon.code}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                        {appliedCoupon.label}
+                      </span>
+                    </div>
+                    <button type="button" onClick={handleRemoveCartCoupon} className="text-stone hover:text-red-400">
+                      <X size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleApplyCartCoupon} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Enter coupon code"
+                      className="flex-1 bg-obsidian border border-white/10 rounded px-3 py-2 text-xs text-ivory font-mono uppercase placeholder-stone/40 focus:outline-none focus:border-gold"
+                    />
+                    <button
+                      type="submit"
+                      disabled={checkingCoupon || !couponInput.trim()}
+                      className="px-3.5 py-2 bg-obsidian border border-white/15 hover:border-gold text-ivory text-xs font-bold uppercase rounded disabled:opacity-50"
+                    >
+                      {checkingCoupon ? <RefreshCw size={12} className="animate-spin" /> : 'Apply'}
+                    </button>
+                  </form>
+                )}
+                {couponFeedback && (
+                  <p className={`text-[11px] ${couponFeedback.ok ? 'text-emerald-400' : 'text-red-400'}`}>
+                    {couponFeedback.text}
+                  </p>
+                )}
+              </div>
+
               <div className="flex justify-between">
                 <span>Subtotal</span>
                 <span className="text-ivory font-semibold">{formatINR(subtotalPaise)}</span>
               </div>
+              {appliedCoupon && appliedCoupon.discountPaise > 0 && (
+                <div className="flex justify-between text-emerald-400 font-semibold">
+                  <span>Coupon ({appliedCoupon.code})</span>
+                  <span>- {formatINR(appliedCoupon.discountPaise)}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Shipping</span>
                 <span className="text-gold font-bold uppercase tracking-wider">Free Express</span>
               </div>
               <div className="flex justify-between">
                 <span>Estimated GST (5% Included)</span>
-                <span className="text-stone/60">{formatINR(Math.round(subtotalPaise * 0.05))}</span>
+                <span className="text-stone/60">{formatINR(Math.round(estimatedFinalTotal * 0.05))}</span>
               </div>
               <div className="pt-3 border-t border-white/10 flex justify-between text-base font-bold text-ivory">
                 <span>Total Amount</span>
-                <span className="text-gold font-sans">{formatINR(subtotalPaise)}</span>
+                <span className="text-gold font-sans">{formatINR(estimatedFinalTotal)}</span>
               </div>
             </div>
 

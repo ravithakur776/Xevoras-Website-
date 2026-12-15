@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -17,6 +17,8 @@ import {
   ArrowRight,
   Tag,
   AlertCircle,
+  X,
+  RefreshCw,
 } from 'lucide-react';
 
 export default function CheckoutPage() {
@@ -37,26 +39,79 @@ export default function CheckoutPage() {
 
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'PREPAID'>('COD');
   const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; label: string } | null>(null);
   const [appliedDiscountPaise, setAppliedDiscountPaise] = useState(0);
   const [couponMessage, setCouponMessage] = useState<{ text: string; success: boolean } | null>(null);
+  const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [formError, setFormError] = useState('');
 
-  const handleApplyCoupon = (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = couponCode.trim().toUpperCase();
-    if (code === 'RARE10') {
-      const discount = Math.round(subtotalPaise * 0.1);
-      setAppliedDiscountPaise(discount);
-      setCouponMessage({ text: 'Coupon RARE10 applied! 10% savings.', success: true });
-    } else if (code === 'XEVORAS20') {
-      const discount = Math.round(subtotalPaise * 0.2);
-      setAppliedDiscountPaise(discount);
-      setCouponMessage({ text: 'VIP Promo XEVORAS20 applied! 20% savings.', success: true });
-    } else {
-      setCouponMessage({ text: 'Invalid or expired promotional code.', success: false });
+  const validateCouponWithServer = async (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) {
+      setCouponMessage({ text: 'Please enter a coupon code.', success: false });
+      return;
     }
+
+    setIsValidatingCoupon(true);
+    setCouponMessage(null);
+    try {
+      const res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, subtotalPaise }),
+      });
+      const data = await res.json();
+
+      if (res.ok && data.valid) {
+        setAppliedCoupon({ code: data.code, label: data.label });
+        setAppliedDiscountPaise(data.discountPaise || 0);
+        setCouponCode(data.code);
+        setCouponMessage({ text: data.message || `Coupon ${data.code} applied!`, success: true });
+        try {
+          sessionStorage.setItem('xevoras_pending_coupon', data.code);
+        } catch {}
+      } else {
+        setAppliedCoupon(null);
+        setAppliedDiscountPaise(0);
+        setCouponMessage({ text: data.error || 'Invalid or expired promotional code.', success: false });
+        try {
+          sessionStorage.removeItem('xevoras_pending_coupon');
+        } catch {}
+      }
+    } catch {
+      setCouponMessage({ text: 'Unable to verify coupon right now. Please try again.', success: false });
+    } finally {
+      setIsValidatingCoupon(false);
+    }
+  };
+
+  // Auto-apply pending coupon if set from /cart or URL
+  useEffect(() => {
+    if (subtotalPaise <= 0) return;
+    try {
+      const pending = sessionStorage.getItem('xevoras_pending_coupon');
+      if (pending && !appliedCoupon) {
+        setCouponCode(pending);
+        validateCouponWithServer(pending);
+      }
+    } catch {}
+  }, [subtotalPaise]);
+
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await validateCouponWithServer(couponCode);
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setAppliedDiscountPaise(0);
+    setCouponCode('');
+    setCouponMessage(null);
+    try {
+      sessionStorage.removeItem('xevoras_pending_coupon');
+    } catch {}
   };
 
   const handleOrderSubmit = async (e: React.FormEvent) => {
@@ -92,7 +147,7 @@ export default function CheckoutPage() {
           customer: address,
           items,
           paymentMethod,
-          couponCode: couponMessage?.success ? couponCode.trim().toUpperCase() : undefined,
+          couponCode: appliedCoupon ? appliedCoupon.code : undefined,
           notes: 'Website Direct Checkout',
         }),
       });
@@ -118,6 +173,9 @@ export default function CheckoutPage() {
         // Safe fallback if localStorage disabled
       }
 
+      try {
+        sessionStorage.removeItem('xevoras_pending_coupon');
+      } catch {}
       clearCart();
     } catch (err: any) {
       setFormError(`Order submission failed: ${err.message}`);
@@ -157,6 +215,12 @@ export default function CheckoutPage() {
               {confirmedOrder.customer.addressLine1}, {confirmedOrder.customer.city}, {confirmedOrder.customer.state} — {confirmedOrder.customer.pincode}
             </span>
           </div>
+          {confirmedOrder.discountPaise > 0 && (
+            <div className="flex justify-between border-b border-white/5 pb-3 text-emerald-400">
+              <span>Coupon Savings:</span>
+              <span className="font-bold">- {formatINR(confirmedOrder.discountPaise)}</span>
+            </div>
+          )}
           <div className="flex justify-between border-b border-white/5 pb-3">
             <span>Total Payable:</span>
             <span className="font-bold text-gold text-sm font-sans">{formatINR(confirmedOrder.totalPaise)}</span>
@@ -390,25 +454,59 @@ export default function CheckoutPage() {
             </div>
 
             {/* Coupon Application */}
-            <div className="pt-2 border-t border-white/5">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value)}
-                  placeholder="Enter code (e.g. RARE10)"
-                  className="bg-obsidian border border-white/10 rounded px-3 py-2 text-xs text-ivory placeholder-stone/40 uppercase tracking-wider flex-1 focus:outline-none focus:border-gold"
-                />
-                <button
-                  type="button"
-                  onClick={handleApplyCoupon}
-                  className="px-3.5 py-2 bg-charcoal border border-white/15 hover:border-gold text-ivory text-xs font-bold uppercase rounded"
-                >
-                  Apply
-                </button>
-              </div>
+            <div className="pt-2 border-t border-white/5 space-y-2">
+              <label className="text-[10px] uppercase tracking-wider font-bold text-stone flex items-center gap-1.5">
+                <Tag size={12} className="text-gold" />
+                <span>Have a Coupon Code?</span>
+              </label>
+
+              {appliedCoupon ? (
+                <div className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+                    <span className="font-mono font-bold text-ivory">{appliedCoupon.code}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                      {appliedCoupon.label}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRemoveCoupon}
+                    className="p-1 text-stone hover:text-red-400 transition-colors"
+                    title="Remove coupon"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponCode}
+                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        validateCouponWithServer(couponCode);
+                      }
+                    }}
+                    placeholder="Enter coupon code"
+                    className="bg-obsidian border border-white/10 rounded px-3 py-2 text-xs text-ivory placeholder-stone/40 uppercase tracking-wider flex-1 focus:outline-none focus:border-gold font-mono"
+                  />
+                  <button
+                    type="button"
+                    disabled={isValidatingCoupon || !couponCode.trim()}
+                    onClick={handleApplyCoupon}
+                    className="px-3.5 py-2 bg-charcoal border border-white/15 hover:border-gold text-ivory text-xs font-bold uppercase rounded disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    {isValidatingCoupon ? <RefreshCw size={12} className="animate-spin" /> : null}
+                    <span>{isValidatingCoupon ? 'Checking...' : 'Apply'}</span>
+                  </button>
+                </div>
+              )}
+
               {couponMessage && (
-                <p className={`text-[11px] mt-1.5 ${couponMessage.success ? 'text-emerald-400' : 'text-red-400'}`}>
+                <p className={`text-[11px] ${couponMessage.success ? 'text-emerald-400' : 'text-red-400'}`}>
                   {couponMessage.text}
                 </p>
               )}
@@ -421,8 +519,8 @@ export default function CheckoutPage() {
                 <span className="text-ivory font-semibold">{formatINR(subtotalPaise)}</span>
               </div>
               {appliedDiscountPaise > 0 && (
-                <div className="flex justify-between text-emerald-400">
-                  <span>Promotional Savings</span>
+                <div className="flex justify-between text-emerald-400 font-semibold">
+                  <span>Coupon Discount ({appliedCoupon?.code})</span>
                   <span>- {formatINR(appliedDiscountPaise)}</span>
                 </div>
               )}
